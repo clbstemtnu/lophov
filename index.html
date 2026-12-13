@@ -119,6 +119,15 @@
     const LS_KEY = "sll_thcs_v2_data";
     const LS_FB_KEY = "sll_thcs_v2_fbcfg";
     const LS_AUTH_KEY = "sll_thcs_v2_teacher_auth";
+    // Liên kết sẵn Firebase dự án stem-b5970 (dùng nhánh riêng sll_thcs, tách biệt hoàn toàn với nhánh clb_* của CLB STEM)
+    const DEFAULT_FIREBASE_CONFIG = {
+      apiKey: "AIzaSyB7IwrMvVK8SuymLB2einAo1c0putajYZY",
+      authDomain: "stem-b5970.firebaseapp.com",
+      projectId: "stem-b5970",
+      appId: "1:862573219408:web:b4b5a9464945e26ff94b55"
+    };
+    const FB_COLLECTION = "sll_thcs";
+    const FB_DOC_ID = "main_state";
 
     const GRADES = [
       { id: "6", num: 6, label: "Khối 6" },
@@ -210,6 +219,8 @@
         attendance: {},
         // payments[studentId][YYYY-MM] = { sessionsPaid, note, history:[] }
         payments: {},
+        // present[classId][YYYY-MM][YYYY-MM-DD][studentId] = timestamp điểm danh có mặt
+        present: {},
         // notes[studentId][YYYY-MM] = { scores, comment }
         notes: {},
         bankTx: [],
@@ -228,6 +239,7 @@
             classes: Array.isArray(raw.classes) ? raw.classes : [],
             students: Array.isArray(raw.students) ? raw.students : [],
             attendance: raw.attendance || {},
+            present: raw.present || {},
             payments: raw.payments || {},
             notes: raw.notes || {},
             bankTx: Array.isArray(raw.bankTx) ? raw.bankTx : []
@@ -238,13 +250,23 @@
     }
 
     function loadFbConfig() {
-      try { return JSON.parse(localStorage.getItem(LS_FB_KEY) || "null"); } catch { return null; }
+      try {
+        const raw = localStorage.getItem(LS_FB_KEY);
+        if (raw === "OFF") return null;
+        if (raw) {
+          const p = JSON.parse(raw);
+          if (p && p.apiKey && p.projectId && p.appId) return p;
+        }
+      } catch {}
+      return { ...DEFAULT_FIREBASE_CONFIG };
     }
 
     const S = {
       data: loadLocalData(),
       fbConfig: loadFbConfig(),
       cloud: false,
+      cloudReady: false,
+      cloudError: "",
       db: null,
       unsub: null,
       view: "teacher", // "teacher" | "parent"
@@ -354,14 +376,20 @@
     // =========================================================================
     // 3. PERSISTENCE (LOCAL + OPTIONAL FIREBASE)
     // =========================================================================
+    function sanitizeForCloud(obj) {
+      return JSON.parse(JSON.stringify(obj));
+    }
+
     async function saveData(silent = false) {
       S.data.updatedAt = Date.now();
       localStorage.setItem(LS_KEY, JSON.stringify(S.data));
       if (S.cloud && S.db) {
         try {
           S.savingCloud = true;
-          await setDoc(doc(S.db, "sll_thcs", "main_state"), S.data);
+          await setDoc(doc(S.db, FB_COLLECTION, FB_DOC_ID), sanitizeForCloud(S.data));
+          S.cloudError = "";
         } catch (e) {
+          S.cloudError = e.message || "Lỗi ghi Firestore";
           if (!silent) toast("Lỗi đồng bộ Firebase: " + e.message, "error");
         } finally {
           S.savingCloud = false;
@@ -372,35 +400,59 @@
 
     async function initCloud(cfg) {
       if (!cfg?.apiKey || !cfg?.projectId || !cfg?.appId) {
-        S.cloud = false; S.db = null; return;
+        S.cloud = false; S.cloudReady = true; S.cloudError = ""; S.db = null; return;
       }
       try {
-        const app = getApps().length ? getApps()[0] : initializeApp(cfg);
+        const apps = getApps();
+        let app = apps.find(a => a.options?.projectId === cfg.projectId && a.options?.apiKey === cfg.apiKey);
+        if (!app) app = apps.length ? initializeApp(cfg, "sll_" + cfg.projectId + "_" + Date.now()) : initializeApp(cfg);
         S.db = getFirestore(app);
         S.cloud = true;
+        S.cloudReady = false;
+        S.cloudError = "";
         if (S.unsub) S.unsub();
-        S.unsub = onSnapshot(doc(S.db, "sll_thcs", "main_state"), snap => {
-          if (snap.exists() && !S.savingCloud) {
-            const d = snap.data(), def = defaultData();
-            S.data = {
-              ...def, ...d,
-              settings: { ...def.settings, ...(d.settings || {}) },
-              classes: Array.isArray(d.classes) ? d.classes : [],
-              students: Array.isArray(d.students) ? d.students : [],
-              attendance: d.attendance || {},
-              payments: d.payments || {},
-              notes: d.notes || {},
-              bankTx: Array.isArray(d.bankTx) ? d.bankTx : []
-            };
-            localStorage.setItem(LS_KEY, JSON.stringify(S.data));
+        let firstSnap = true;
+        S.unsub = onSnapshot(doc(S.db, FB_COLLECTION, FB_DOC_ID), async snap => {
+          S.cloudReady = true;
+          S.cloudError = "";
+          if (snap.exists()) {
+            if (!S.savingCloud && !snap.metadata.hasPendingWrites) {
+              const d = snap.data(), def = defaultData();
+              S.data = {
+                ...def, ...d,
+                settings: { ...def.settings, ...(d.settings || {}) },
+                classes: Array.isArray(d.classes) ? d.classes : [],
+                students: Array.isArray(d.students) ? d.students : [],
+                attendance: d.attendance || {},
+                present: d.present || {},
+                payments: d.payments || {},
+                notes: d.notes || {},
+                bankTx: Array.isArray(d.bankTx) ? d.bankTx : []
+              };
+              localStorage.setItem(LS_KEY, JSON.stringify(S.data));
+            }
+            firstSnap = false;
             render();
+          } else {
+            // Lần đầu tiên kết nối nhánh sll_thcs: nếu máy đã có dữ liệu cục bộ thì tự đẩy lên Cloud
+            if (firstSnap && S.view === "teacher" && (S.data.classes.length > 0 || S.data.students.length > 0)) {
+              firstSnap = false;
+              await saveData(true);
+              toast(`☁️ Đã đồng bộ dữ liệu lên Firebase (${cfg.projectId})!`, "success");
+            } else {
+              firstSnap = false;
+              render();
+            }
           }
         }, err => {
           console.error(err);
-          toast("Firebase chưa cấp quyền đọc/ghi (kiểm tra Rules).", "warn");
+          S.cloudReady = true;
+          S.cloudError = err.message || "Không có quyền truy cập Firestore";
+          toast(`Firebase (${cfg.projectId}): kiểm tra Firestore Rules cho nhánh ${FB_COLLECTION}.`, "warn");
+          render();
         });
       } catch (e) {
-        S.cloud = false; S.db = null;
+        S.cloud = false; S.cloudReady = true; S.cloudError = e.message; S.db = null;
         toast("Lỗi kết nối Firebase: " + e.message, "error");
       }
     }
@@ -456,6 +508,7 @@
         scheduledCount: activeSes.length,
         activeSessions: activeSes,
         absentList,
+        presentList: activeSes.filter(s => S.data.present?.[cls.id]?.[ym]?.[s.date]?.[stu.id] && !clsAttMonth[s.date]?.[stu.id]).map(s => s.date),
         deductedAbsences: deducted,
         attendedCount,
         paidSessions,
@@ -627,7 +680,7 @@
               <div class="w-9 h-9 rounded-lg bg-blue-600 text-white font-mono-num font-bold text-sm flex items-center justify-center shrink-0">6–9</div>
               <div class="min-w-0">
                 <div class="text-sm font-extrabold text-white truncate">${esc(S.data.settings.brandName)}</div>
-                <div class="text-[11px] text-slate-400 font-medium truncate">Toán & KHTN • ${S.cloud ? "☁️ Cloud" : "● Cục bộ"}</div>
+                <div class="text-[11px] text-slate-400 font-medium truncate">Toán & KHTN • ${S.cloud ? (S.cloudError ? "⚠️ Lỗi Cloud" : S.cloudReady ? `☁️ ${esc(S.fbConfig?.projectId||"stem-b5970")}` : "⏳ Kết nối...") : "● Cục bộ"}</div>
               </div>
             </div>
             <button onclick="toggleMobNav(false)" class="lg:hidden text-slate-400 hover:text-white px-1.5 py-1">✕</button>
@@ -712,6 +765,10 @@
             </div>
 
             <div class="flex items-center gap-2 shrink-0">
+              <button onclick="openSettingsModal()" class="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold ${S.cloud ? (S.cloudError ? "bg-rose-50 text-rose-700 border-rose-200" : S.cloudReady ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-amber-50 text-amber-800 border-amber-200") : "bg-slate-100 text-slate-600 border-slate-200"}" title="Trạng thái đồng bộ Firebase Firestore">
+                <span class="w-1.5 h-1.5 rounded-full ${S.cloud ? (S.cloudError ? "bg-rose-500" : S.cloudReady ? "bg-emerald-500" : "bg-amber-500 animate-pulse") : "bg-slate-400"}"></span>
+                <span>${S.cloud ? (S.cloudError ? "Lỗi Rules" : S.cloudReady ? esc(S.fbConfig?.projectId||"stem-b5970") : "Đang kết nối...") : "Cục bộ"}</span>
+              </button>
               <div class="flex items-center bg-slate-100 border border-slate-200 rounded-lg p-0.5">
                 <button onclick="changeYM(-1)" class="w-7 h-7 rounded-md hover:bg-white text-slate-700 font-bold text-xs">◀</button>
                 <span class="px-2.5 text-xs font-extrabold font-mono-num text-slate-900 min-w-[96px] text-center">${ymLabel(S.ym)}</span>
@@ -950,9 +1007,13 @@
               ${isExt ? `<span class="text-[9px] font-bold px-1 rounded ${isSel?"bg-white/20":"bg-amber-100 text-amber-800"}">Bù</span>` : ""}
             </div>
             <div class="mt-1">
+              ${(() => {
+                const n = clsStus.filter(s => S.data.present?.[cls.id]?.[S.ym]?.[iso]?.[s.id] && !absMap[s.id]).length;
+                return `<div class="text-[10px] font-semibold ${isSel?"text-white":n?"text-emerald-700":"text-slate-500"}">${n ? `${n}/${clsStus.length} có mặt` : "Chưa có mặt"}</div>`;
+              })()}
               ${absCnt
                 ? `<span class="inline-block px-1.5 py-0.5 rounded text-[10px] font-bold ${isSel?"bg-rose-500 text-white":"bg-rose-100 text-rose-700"}">${absCnt} nghỉ</span>`
-                : `<span class="text-[10px] font-semibold ${isSel?"text-white/90":"text-slate-500"}">Đủ lớp</span>`}
+                : ""}
             </div>
           </button>`);
         } else if (isCan) {
@@ -1000,10 +1061,11 @@
       const activeDayPanel = S.selDate ? renderSideAbsencePanel(cls, clsStus, S.selDate) : `
         <div class="h-full flex flex-col justify-between p-4 rounded-xl bg-slate-50 border border-dashed border-slate-300 space-y-3">
           <div class="space-y-2">
-            <div class="text-xs font-extrabold text-slate-800">⚡ Cách điểm danh siêu nhanh</div>
+            <div class="text-xs font-extrabold text-slate-800">Cách điểm danh</div>
             <ul class="text-xs text-slate-600 space-y-1.5 list-disc pl-4">
               <li>Các ô màu trên lịch là <b>${sessions.length} buổi học</b> tự tính của ${ymLabel(S.ym)}.</li>
-              <li>Mặc định <b>cả lớp đi học</b> — chỉ bấm vào ngày có bạn nghỉ để tích tên.</li>
+              <li>Bấm vào ngày học, chọn <b>Cả lớp có mặt</b>, rồi đánh <b>Vắng</b> cho bạn nghỉ.</li>
+              <li>Học sinh chưa điểm danh vẫn được tính là đi học khi tính học phí.</li>
               <li>Bấm vào <b>ô ngày trống</b> bất kỳ để thêm nhanh <b>+ Buổi bù</b>.</li>
               <li>Hủy buổi lễ/nghỉ chung ở ngay bên trong bảng điểm danh ngày đó.</li>
             </ul>
@@ -1046,7 +1108,7 @@
           <div class="lg:col-span-7 panel p-4 space-y-3">
             <div class="flex items-center justify-between">
               <h3 class="font-extrabold text-sm text-slate-900">📅 Lịch học ${ymLabel(S.ym)} — <span class="font-mono-num ${sub.id==="toan"?"text-blue-700":"text-emerald-700"}">${sessions.length} buổi</span></h3>
-              <span class="text-[11px] text-slate-500 font-medium">Bấm ngày có màu để nhập người nghỉ</span>
+              <span class="text-[11px] text-slate-500 font-medium">Bấm ngày có màu để điểm danh</span>
             </div>
             ${renderMonthCalendarGrid(cls, clsStus)}
           </div>
@@ -1123,6 +1185,7 @@
                     </td>
                     <td class="px-2 text-center">
                       <span class="font-mono-num font-extrabold text-slate-900">${l.attendedCount}</span><span class="text-slate-400 font-mono-num text-xs">/${l.scheduledCount}</span>
+                      <div class="text-[10px] font-semibold text-emerald-700 whitespace-nowrap">✓ ${l.presentList.length} có mặt</div>
                     </td>
                     <td class="px-2 text-center">${carryHTML}</td>
                     <td class="px-2 text-center">
@@ -1152,8 +1215,14 @@
 
     function renderSideAbsencePanel(cls, clsStus, isoDate) {
       const attDay = S.data.attendance?.[cls.id]?.[S.ym]?.[isoDate] || {};
+      const preDay = S.data.present?.[cls.id]?.[S.ym]?.[isoDate] || {};
       const isExtra = (cls.extraDates?.[S.ym] || []).includes(isoDate);
-      const absCnt = Object.keys(attDay).filter(id => clsStus.some(s => s.id === id)).length;
+      const isFuture = isoDate > todayLocalIso();
+      const list = clsStus.filter(s => !s.startDate || isoDate >= s.startDate);
+      const absCnt = list.filter(s => attDay[s.id]).length;
+      const preCnt = list.filter(s => preDay[s.id] && !attDay[s.id]).length;
+      const restCnt = list.length - absCnt - preCnt;
+      const off = "bg-white border-slate-300 text-slate-600 hover:bg-slate-100";
 
       return `<div class="h-full flex flex-col justify-between gap-3">
         <div class="space-y-3">
@@ -1163,29 +1232,34 @@
                 <span class="font-extrabold text-sm text-slate-900">📌 ${fmtDayShort(isoDate)}</span>
                 ${isExtra ? `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">Buổi bù</span>` : ""}
               </div>
-              <div class="text-[11px] text-slate-500 font-medium mt-0.5">Bấm vào tên học sinh nào <b>NGHỈ</b> (${absCnt}/${clsStus.length} nghỉ)</div>
+              <div class="text-[11px] font-semibold text-slate-600 mt-0.5"><span class="text-emerald-700">${preCnt} có mặt</span>, <span class="text-rose-600">${absCnt} vắng</span>, ${restCnt} chưa điểm danh</div>
+              ${isFuture ? `<div class="text-[11px] text-amber-700 mt-0.5">Buổi chưa diễn ra, chỉ ghi trước được bạn xin vắng.</div>` : ""}
             </div>
             <button onclick="S.selDate=null;render()" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold text-xs">✕</button>
           </div>
 
+          ${!isFuture && restCnt > 0 ? `<button onclick="markAllPresent('${cls.id}','${isoDate}')" class="btn-flat w-full py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs">✓ ${absCnt || preCnt ? `Đánh dấu ${restCnt} bạn còn lại có mặt` : "Cả lớp có mặt"}</button>` : ""}
+
           <div class="space-y-1.5 max-h-[300px] overflow-y-auto c-scroll pr-1">
-            ${clsStus.length ? clsStus.map(stu => {
+            ${list.length ? list.map(stu => {
               const rec = attDay[stu.id];
               const isAbs = Boolean(rec);
-              return `<div class="flex items-center justify-between gap-2 p-2 rounded-xl border ${isAbs ? "border-rose-300 bg-rose-50" : "border-slate-200 bg-white hover:border-slate-300"}">
-                <button onclick="toggleAbsence('${cls.id}','${isoDate}','${stu.id}')" class="flex-1 text-left flex items-center gap-2 min-w-0">
-                  <span class="w-5 h-5 rounded-md flex items-center justify-center text-[11px] font-bold shrink-0 ${isAbs?"bg-rose-600 text-white":"bg-emerald-100 text-emerald-700"}">${isAbs?"✕":"✓"}</span>
-                  <div class="min-w-0">
-                    <div class="text-xs font-bold truncate ${isAbs?"text-rose-900":"text-slate-800"}">${esc(stu.name)}</div>
-                    <div class="text-[10px] ${isAbs?"text-rose-600 font-semibold":"text-slate-400"}">${isAbs ? (rec.type==="P"?"Nghỉ có phép":"Nghỉ học") + (rec.note?` • ${esc(rec.note)}`:"") : "Đi học"}</div>
+              const isPre = !isAbs && Boolean(preDay[stu.id]);
+              return `<div class="p-2 rounded-xl border ${isAbs ? "border-rose-300 bg-rose-50" : isPre ? "border-emerald-300 bg-emerald-50" : "border-slate-200 bg-white"}">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="min-w-0 text-xs font-bold truncate text-slate-800">${esc(stu.name)}</div>
+                  <div class="flex gap-1 shrink-0">
+                    <button ${isFuture ? "disabled" : ""} aria-pressed="${isPre}" onclick="togglePresent('${cls.id}','${isoDate}','${stu.id}')" class="px-2 py-1 rounded-md border text-[11px] font-bold disabled:opacity-40 ${isPre ? "bg-emerald-700 border-emerald-700 text-white" : off}">Có mặt</button>
+                    <button aria-pressed="${isAbs}" onclick="toggleAbsence('${cls.id}','${isoDate}','${stu.id}')" class="px-2 py-1 rounded-md border text-[11px] font-bold ${isAbs ? "bg-rose-600 border-rose-600 text-white" : off}">Vắng</button>
                   </div>
-                </button>
-                ${isAbs ? `<div class="flex items-center gap-1 shrink-0">
+                </div>
+                ${isAbs ? `<div class="flex items-center gap-1 mt-1">
+                  <span class="flex-1 text-[10px] font-semibold text-rose-600">${rec.type==="P"?"Nghỉ có phép":"Nghỉ không phép"}${rec.note?` (${esc(rec.note)})`:""}</span>
                   ${cls.deductMode==="excused_only" ? `<button onclick="toggleAbsType('${cls.id}','${isoDate}','${stu.id}')" class="px-1.5 py-0.5 rounded bg-white border border-rose-200 text-[10px] font-bold text-amber-800">${rec.type==="P"?"Phép":"KP"}</button>` : ""}
                   <button onclick="editAbsNote('${cls.id}','${isoDate}','${stu.id}')" class="px-1.5 py-0.5 rounded bg-white border border-rose-200 text-[11px]" title="Ghi lý do">📝</button>
                 </div>` : ""}
               </div>`;
-            }).join("") : `<div class="text-xs text-slate-400 text-center py-6">Lớp chưa có học sinh.</div>`}
+            }).join("") : `<div class="text-xs text-slate-400 text-center py-6">Chưa có học sinh cho buổi này.</div>`}
           </div>
         </div>
 
@@ -1309,6 +1383,7 @@
       S.data.classes = S.data.classes.filter(c => c.id !== cid);
       S.data.students = S.data.students.filter(s => s.classId !== cid);
       delete S.data.attendance[cid];
+      delete S.data.present?.[cid];
       if (S.selClassId === cid) { S.selClassId = null; S.navMode = "overview"; }
       await saveData();
       toast("Đã xóa lớp học.", "info");
@@ -1350,8 +1425,39 @@
       S.data.attendance[cid][S.ym] = S.data.attendance[cid][S.ym] || {};
       S.data.attendance[cid][S.ym][iso] = S.data.attendance[cid][S.ym][iso] || {};
       const m = S.data.attendance[cid][S.ym][iso];
-      if (m[sid]) delete m[sid]; else m[sid] = { type: "P", note: "" };
+      if (m[sid]) delete m[sid];
+      else {
+        m[sid] = { type: "P", note: "" };
+        delete S.data.present?.[cid]?.[S.ym]?.[iso]?.[sid];
+      }
       await saveData(true);
+    };
+    function todayLocalIso() {
+      const n = new Date();
+      return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,"0")}-${String(n.getDate()).padStart(2,"0")}`;
+    }
+    function presentDay(cid, iso) {
+      const p = S.data.present || (S.data.present = {});
+      p[cid] = p[cid] || {};
+      p[cid][S.ym] = p[cid][S.ym] || {};
+      return p[cid][S.ym][iso] = p[cid][S.ym][iso] || {};
+    }
+    window.togglePresent = async (cid, iso, sid) => {
+      const m = presentDay(cid, iso);
+      if (m[sid]) delete m[sid];
+      else {
+        m[sid] = Date.now();
+        delete S.data.attendance?.[cid]?.[S.ym]?.[iso]?.[sid];
+      }
+      await saveData(true);
+    };
+    window.markAllPresent = async (cid, iso) => {
+      const m = presentDay(cid, iso);
+      const abs = S.data.attendance?.[cid]?.[S.ym]?.[iso] || {};
+      S.data.students.filter(s => s.classId === cid && !abs[s.id] && (!s.startDate || iso >= s.startDate))
+        .forEach(s => { m[s.id] = m[s.id] || Date.now(); });
+      await saveData(true);
+      toast("Đã lưu điểm danh.", "success");
     };
     window.toggleAbsType = async (cid, iso, sid) => {
       const r = S.data.attendance?.[cid]?.[S.ym]?.[iso]?.[sid]; if (!r) return;
@@ -1909,7 +2015,13 @@
       }
 
       let body = "";
-      if (!stu) {
+      if (!stu && S.cloud && !S.cloudReady) {
+        body = `<div class="panel p-8 max-w-md mx-auto mt-8 text-center space-y-3">
+          <div class="w-12 h-12 rounded-2xl bg-blue-50 text-blue-700 flex items-center justify-center text-xl mx-auto animate-pulse">☁️</div>
+          <h2 class="text-base font-extrabold text-slate-900">Đang tải dữ liệu Sổ liên lạc...</h2>
+          <p class="text-xs text-slate-500">Đang đồng bộ trực tuyến từ Firebase (${esc(S.fbConfig?.projectId||"stem-b5970")}).</p>
+        </div>`;
+      } else if (!stu) {
         body = `<div class="panel p-6 sm:p-8 max-w-lg mx-auto mt-6 text-center space-y-4">
           <div class="w-14 h-14 rounded-2xl bg-slate-900 text-white font-mono-num font-extrabold text-lg flex items-center justify-center mx-auto">6–9</div>
           <div>
@@ -1959,7 +2071,8 @@
             <div class="flex flex-wrap gap-1.5">
               ${l.activeSessions.map(s => {
                 const ab = absMap.get(s.date);
-                return `<div class="px-2.5 py-1.5 rounded-lg border text-xs font-bold ${ab?"bg-rose-50 border-rose-200 text-rose-700":"bg-emerald-50 border-emerald-200 text-emerald-800"}">${ab?"✕":"✓"} ${fmtDayShort(s.date)}${ab?.note?` (${esc(ab.note)})`:""}</div>`;
+                const pr = l.presentList.includes(s.date);
+                return `<div class="px-2.5 py-1.5 rounded-lg border text-xs font-bold ${ab?"bg-rose-50 border-rose-200 text-rose-700":pr?"bg-emerald-50 border-emerald-200 text-emerald-800":"bg-slate-50 border-slate-200 text-slate-500"}">${ab?"✕ Vắng":pr?"✓ Có mặt":"Chưa điểm danh"}: ${fmtDayShort(s.date)}${ab?.note?` (${esc(ab.note)})`:""}</div>`;
               }).join("")}
             </div>
           </div>
@@ -2016,15 +2129,18 @@
           <button class="btn-flat px-4 py-2 rounded-lg bg-slate-900 text-white font-bold">💾 Lưu thông tin</button>
         </form>
 
-        <form onsubmit="saveFbCfg(event)" class="p-4 rounded-xl bg-white border border-slate-200 space-y-2">
-          <div class="flex justify-between items-center">
-            <span class="font-extrabold text-sm text-slate-900">☁️ Đồng bộ Firebase Firestore (Tuỳ chọn)</span>
-            <span class="px-2 py-0.5 rounded text-[10px] font-bold ${S.cloud?"bg-emerald-50 text-emerald-700":"bg-slate-100 text-slate-600"}">${S.cloud?"Đang bật Cloud":"Cục bộ"}</span>
+        <form onsubmit="saveFbCfg(event)" class="p-4 rounded-xl bg-white border border-slate-200 space-y-2.5">
+          <div class="flex flex-wrap justify-between items-center gap-2">
+            <span class="font-extrabold text-sm text-slate-900">☁️ Đồng bộ Firebase Firestore (Chung dự án web STEM)</span>
+            <span class="px-2 py-0.5 rounded text-[10px] font-bold ${S.cloud ? (S.cloudError ? "bg-rose-50 text-rose-700" : "bg-emerald-50 text-emerald-700") : "bg-slate-100 text-slate-600"}">${S.cloud ? (S.cloudError ? "⚠️ Lỗi quyền Rules" : `● Trực tuyến (${esc(S.fbConfig?.projectId||"stem-b5970")})`) : "● Cục bộ"}</span>
           </div>
-          <textarea id="cg-fb" rows="3" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}' class="w-full p-2.5 rounded-lg border border-slate-300 font-mono-num text-[11px]">${esc(fbStr)}</textarea>
-          <div class="flex gap-2">
-            <button class="btn-flat px-3.5 py-1.5 rounded-lg bg-blue-700 text-white font-bold">☁️ Kết nối Cloud</button>
-            ${S.cloud ? `<button type="button" onclick="disconnectFb()" class="px-3 py-1.5 rounded-lg bg-rose-50 text-rose-700 font-bold">Ngắt Cloud</button>` : ""}
+          <p class="text-[11px] text-slate-500 font-medium">Đã tích hợp sẵn dự án <b>stem-b5970</b> và lưu riêng tại nhánh <code class="px-1 py-0.5 rounded bg-slate-100 text-slate-800 font-mono-num">${FB_COLLECTION}/${FB_DOC_ID}</code> — tách biệt hoàn toàn, không đụng dữ liệu <code class="font-mono-num">clb_*</code> của web CLB STEM.</p>
+          ${S.cloudError ? `<div class="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-[11px] text-rose-700 font-bold">❌ ${esc(S.cloudError)} — Hãy kiểm tra Firestore Rules đã cho phép đọc/ghi nhánh <code>${FB_COLLECTION}</code> chưa.</div>` : ""}
+          <textarea id="cg-fb" rows="4" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}' class="w-full p-2.5 rounded-lg border border-slate-300 font-mono-num text-[11px]">${esc(fbStr)}</textarea>
+          <div class="flex flex-wrap gap-2">
+            <button class="btn-flat px-3.5 py-1.5 rounded-lg bg-blue-700 text-white font-bold">☁️ Lưu & Kết nối</button>
+            <button type="button" onclick="useDefaultFb()" class="btn-flat px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold">⚡ Dùng mặc định (stem-b5970)</button>
+            ${S.cloud ? `<button type="button" onclick="pushLocalToCloud()" class="btn-flat px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold">⬆️ Đẩy dữ liệu lên Cloud</button><button type="button" onclick="disconnectFb()" class="px-3 py-1.5 rounded-lg bg-rose-50 text-rose-700 font-bold">Ngắt Cloud</button>` : ""}
           </div>
         </form>
 
@@ -2056,14 +2172,27 @@
         const cfg = JSON.parse($("cg-fb").value.trim());
         if (!cfg.apiKey || !cfg.projectId || !cfg.appId) throw new Error("Thiếu thông tin bắt buộc.");
         S.fbConfig = cfg; localStorage.setItem(LS_FB_KEY, JSON.stringify(cfg));
-        await initCloud(cfg); await saveData();
-        toast("Đã kết nối Firebase!", "success"); closeModal();
+        await initCloud(cfg);
+        toast(`Đã kết nối Firebase (${cfg.projectId})!`, "success"); closeModal();
       } catch (err) { toast("JSON Firebase không hợp lệ: " + err.message, "error"); }
+    };
+    window.useDefaultFb = async () => {
+      S.fbConfig = { ...DEFAULT_FIREBASE_CONFIG };
+      localStorage.removeItem(LS_FB_KEY);
+      await initCloud(S.fbConfig);
+      toast("☁️ Đã kết nối Firebase mặc định (stem-b5970)!", "success");
+      closeModal(); render();
+    };
+    window.pushLocalToCloud = async () => {
+      if (!S.cloud || !S.db) return toast("Chưa kết nối Firebase!", "warn");
+      await saveData(false);
+      if (!S.cloudError) toast("☁️ Đã đẩy toàn bộ dữ liệu trên máy lên Firebase!", "success");
     };
     window.disconnectFb = () => {
       if (S.unsub) S.unsub();
-      S.fbConfig = null; S.cloud = false; S.db = null;
-      localStorage.removeItem(LS_FB_KEY); toast("Đã ngắt Cloud.", "info"); closeModal(); render();
+      S.fbConfig = null; S.cloud = false; S.cloudReady = true; S.cloudError = ""; S.db = null;
+      localStorage.setItem(LS_FB_KEY, "OFF");
+      toast("Đã ngắt Cloud — chuyển về lưu cục bộ trên máy.", "info"); closeModal(); render();
     };
     window.exportBackupJson = () => {
       const blob = new Blob([JSON.stringify(S.data, null, 2)], { type: "application/json" });
@@ -2078,7 +2207,8 @@
         try {
           const p = JSON.parse(r.result);
           if (!Array.isArray(p.classes) || !Array.isArray(p.students)) throw new Error("Sai định dạng file.");
-          S.data = { ...defaultData(), ...p };
+          const def = defaultData();
+          S.data = { ...def, ...p, settings: { ...def.settings, ...(p.settings||{}) }, present: p.present || {}, attendance: p.attendance || {}, payments: p.payments || {}, notes: p.notes || {} };
           await saveData(); closeModal(); toast("Khôi phục thành công!", "success");
         } catch (e) { toast("Lỗi đọc file: " + e.message, "error"); }
       };
@@ -2100,7 +2230,7 @@
         return {
           STT: i + 1, "Khối": `Khối ${cls.gradeId}`, "Môn": sub.name, "Lớp": cls.name,
           "Mã HS": s.code, "Họ và tên": s.name, "Phụ huynh": s.parentName || "", "SĐT": s.parentPhone || "",
-          "Lịch lớp": l.scheduledCount, "Nghỉ": l.absentList.length,
+          "Lịch lớp": l.scheduledCount, "Có mặt (đã điểm danh)": l.presentList.length, "Nghỉ": l.absentList.length,
           "Ngày nghỉ": l.absentList.map(a => fmtDayVN(a.date)).join(", "),
           "Thực học": l.attendedCount, "Tháng trước": l.carryIn, "Đã đóng (buổi)": l.paidSessions,
           "Còn lại (buổi)": l.balanceSessions, "Đơn giá": l.feePerSession, "Còn thiếu (VNĐ)": l.amountDue
@@ -2121,7 +2251,7 @@
           rows.push({
             "Khối": `Khối ${cls.gradeId}`, "Môn": sub.name, "Lớp": cls.name,
             "Mã HS": s.code, "Họ và tên": s.name,
-            "Lịch lớp": l.scheduledCount, "Nghỉ": l.absentList.length, "Thực học": l.attendedCount,
+            "Lịch lớp": l.scheduledCount, "Có mặt (đã điểm danh)": l.presentList.length, "Nghỉ": l.absentList.length, "Thực học": l.attendedCount,
             "Tháng trước": l.carryIn, "Đã đóng": l.paidSessions,
             "Chênh lệch": l.balanceSessions, "Còn thiếu (VNĐ)": l.amountDue
           });
