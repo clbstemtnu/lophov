@@ -2,11 +2,11 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Sổ Liên Lạc THCS (Khối 6–9 • Toán & KHTN)</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <style>
@@ -70,6 +70,68 @@
 
     @keyframes popIn { from { opacity: 0; transform: translateY(6px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
     .pop-in { animation: popIn .16s ease-out; }
+
+    /* ===== Giao diện v5 ===== */
+    :root{--brand:#1a5fd6;--brand-soft:#e8f0fe;--ink:#172033;--muted:#5b667a;--canvas:#f4f6fa;--line:#e3e7ee}
+    *,.font-mono-num{font-family:'Be Vietnam Pro',system-ui,sans-serif}
+    body{color:var(--ink)}
+    .text-\[10px\]{font-size:11.5px!important}
+    .text-\[11px\]{font-size:12px!important}
+    #app-shell .text-xs,#app-modal .text-xs{font-size:13px;line-height:1.5}
+    .uppercase{text-transform:none!important;letter-spacing:0!important}
+    .font-extrabold{font-weight:700!important}
+    .panel{border-radius:16px;border-color:var(--line);box-shadow:0 1px 3px rgba(23,32,51,.06)}
+    .panel[class~="border-l-4"]{border-left-width:1px!important;border-left-color:var(--line)!important;padding:20px}
+    button,input,select,textarea{border-radius:10px}
+    :focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+
+    /* Thanh bên sáng */
+    #left-rail{background:#fff;color:var(--ink);border-color:var(--line);width:280px}
+    #left-rail [class*="border-slate-"]{border-color:var(--line)}
+    #left-rail [class~="bg-[#11192c]"]{background:transparent;border:0}
+    #left-rail [class*="text-slate-"],#left-rail [class~="text-white"]{color:var(--ink)}
+    #left-rail [class~="text-slate-500"],#left-rail [class~="text-slate-400"]{color:var(--muted)}
+    #left-rail [class~="bg-slate-800"],#left-rail [class~="bg-slate-800/90"],#left-rail [class~="bg-slate-800/60"],#left-rail [class~="bg-slate-700"]{background:#eef1f6;border-color:var(--line)}
+    #left-rail button:hover,#left-rail [class*="hover:bg-slate-"]:hover{background:#f0f3f8;color:var(--ink)}
+    #left-rail nav button{min-height:32px}
+    #left-rail button[class~="bg-blue-600"],#left-rail button[class~="bg-emerald-600"]{background:var(--brand-soft);color:var(--brand);font-weight:700}
+    #left-rail button[class~="bg-blue-600"] span,#left-rail button[class~="bg-emerald-600"] span{color:var(--brand)}
+    #left-rail div[class~="bg-blue-600"]{color:#fff;border-radius:12px}
+    #left-rail [class~="text-blue-400"]{color:var(--brand)}
+
+    /* Thanh trên và nội dung */
+    #app-shell header{height:64px;background:rgba(255,255,255,.96);border-color:var(--line)}
+    #app-shell main{padding-top:24px}
+    #app-shell header button{min-height:36px}
+
+    /* Đầu thẻ và hộp thoại: nền sáng */
+    #app-shell .panel>[class~="bg-slate-900"],#app-modal-box>[class~="bg-slate-900"]{background:#fff;color:var(--ink);border-bottom:1px solid var(--line)}
+    #app-shell .panel>[class~="bg-slate-900"] [class~="text-slate-400"]{color:var(--muted)}
+    #app-shell .panel>[class~="bg-slate-900"] [class~="bg-slate-800"]{background:var(--brand-soft);color:var(--brand);border:0}
+    #app-shell .panel>[class~="bg-slate-900"] [class~="text-rose-300"]{background:#fff1f2;color:#be123c}
+    #app-shell .panel>[class~="bg-slate-900"] [class~="text-emerald-400"]{color:#047857}
+    #app-modal-box>[class~="bg-slate-900"] button{background:#eef1f6;color:var(--ink)}
+    #app-shell .panel[class~="bg-slate-900"]{background:var(--brand)}
+    #app-shell .panel[class~="bg-slate-900"] [class~="text-slate-400"]{color:#dbe7ff}
+
+    /* Nút chính một màu thương hiệu */
+    #app-shell button[class~="bg-slate-900"],#app-shell button[class~="bg-blue-700"]{background:var(--brand);color:#fff}
+    #app-shell button[class~="bg-slate-900"]:hover,#app-shell button[class~="bg-blue-700"]:hover{background:#134aab}
+    #app-shell>div[class~="bg-slate-100"]{background:linear-gradient(180deg,var(--brand) 0 38%,var(--canvas) 38%)}
+
+    /* Thanh điều hướng dưới trên điện thoại */
+    #tabbar{position:fixed;inset:auto 0 0 0;z-index:30;display:grid;grid-template-columns:repeat(4,1fr);background:#fff;border-top:1px solid var(--line);padding:4px 4px calc(4px + env(safe-area-inset-bottom,0px))}
+    #tabbar button{padding:6px 0;font-size:11.5px;font-weight:600;color:var(--muted);line-height:1.6}
+    #tabbar button.on{color:var(--brand);background:var(--brand-soft)}
+    #tabbar i{display:block;font-style:normal;font-size:18px}
+    @media(min-width:1024px){#tabbar{display:none}}
+    @media(max-width:1023px){#app-shell main{padding-bottom:96px}#toast-box{bottom:84px}}
+    @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+    .ico{width:1.15em;height:1.15em;display:inline-block;vertical-align:-.2em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+    #tabbar .ico{display:block;margin:0 auto;width:22px;height:22px}
+    #app-shell [class~="bg-blue-50"][class~="text-blue-700"],#app-shell [class~="bg-emerald-50"][class~="text-emerald-700"][class~="border-emerald-200"]{background:#f1f3f7;color:var(--ink);border-color:var(--line)}
+    #left-rail [class~="bg-blue-400"],#left-rail [class~="bg-emerald-400"]{background:#9aa4b5}
   </style>
 </head>
 <body class="antialiased selection:bg-blue-700 selection:text-white">
@@ -636,10 +698,7 @@
               <input id="t-pin-in" type="password" required placeholder="Nhập mã PIN..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 font-bold text-sm" />
               <button class="btn-flat w-full py-2.5 rounded-xl bg-slate-900 hover:bg-blue-700 text-white font-bold text-sm">Mở bảng quản lý</button>
             </form>
-            <div class="pt-3 border-t border-slate-100 text-center">
-              <button onclick="enterParentPortal()" class="btn-flat w-full py-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-xs">👨‍👩‍👧 Phụ huynh / Học sinh tra cứu Sổ liên lạc</button>
-            </div>
-          </div>
+                      </div>
         </div>`;
         return;
       }
@@ -680,7 +739,7 @@
               <div class="w-9 h-9 rounded-lg bg-blue-600 text-white font-mono-num font-bold text-sm flex items-center justify-center shrink-0">6–9</div>
               <div class="min-w-0">
                 <div class="text-sm font-extrabold text-white truncate">${esc(S.data.settings.brandName)}</div>
-                <div class="text-[11px] text-slate-400 font-medium truncate">Toán & KHTN • ${S.cloud ? (S.cloudError ? "⚠️ Lỗi Cloud" : S.cloudReady ? `☁️ ${esc(S.fbConfig?.projectId||"stem-b5970")}` : "⏳ Kết nối...") : "● Cục bộ"}</div>
+                <div class="text-[11px] text-slate-400 font-medium truncate">Toán & KHTN • ${S.cloud ? (S.cloudError ? "⚠️ Lỗi Cloud" : S.cloudReady ? "Đã đồng bộ" : "⏳ Kết nối...") : "● Cục bộ"}</div>
               </div>
             </div>
             <button onclick="toggleMobNav(false)" class="lg:hidden text-slate-400 hover:text-white px-1.5 py-1">✕</button>
@@ -748,12 +807,18 @@
               <span>🏦 Ngân hàng & VietQR</span>
               ${pendingBank ? `<span class="px-1.5 py-0.5 rounded bg-rose-500 text-white text-[10px] font-mono-num">${pendingBank}</span>` : `<span class="text-[10px] text-emerald-400">${S.data.settings.bankAccount?"Bật":"Chưa"}</span>`}
             </button>
-            <div class="grid grid-cols-2 gap-1.5">
-              <button onclick="enterParentPortal()" class="btn-flat py-2 px-2 rounded-lg bg-slate-800/60 hover:bg-slate-700 text-slate-300 font-bold text-[11px]">👨‍👩‍👧 Cổng PH</button>
+            <div class="grid gap-1.5">
               <button onclick="openSettingsModal()" class="btn-flat py-2 px-2 rounded-lg bg-slate-800/60 hover:bg-slate-700 text-slate-300 font-bold text-[11px]">⚙️ Cài đặt</button>
             </div>
           </div>
         </aside>
+
+        <nav id="tabbar" aria-label="Điều hướng nhanh">
+          <button onclick="goOverview()" class="${S.navMode==="overview"?"on":""}"><i>🏠</i>Tổng quan</button>
+          <button onclick="toggleMobNav(true)" class="${S.navMode!=="overview"?"on":""}"><i>📚</i>Lớp học</button>
+          <button onclick="openBankHubModal()"><i>🏦</i>Ngân hàng</button>
+          <button onclick="openSettingsModal()"><i>⚙️</i>Cài đặt</button>
+        </nav>
 
         <!-- RIGHT MAIN CANVAS -->
         <div class="flex-1 min-w-0 flex flex-col">
@@ -765,9 +830,9 @@
             </div>
 
             <div class="flex items-center gap-2 shrink-0">
-              <button onclick="openSettingsModal()" class="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold ${S.cloud ? (S.cloudError ? "bg-rose-50 text-rose-700 border-rose-200" : S.cloudReady ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-amber-50 text-amber-800 border-amber-200") : "bg-slate-100 text-slate-600 border-slate-200"}" title="Trạng thái đồng bộ Firebase Firestore">
+              <button onclick="openSettingsModal()" class="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold ${S.cloud ? (S.cloudError ? "bg-rose-50 text-rose-700 border-rose-200" : S.cloudReady ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-amber-50 text-amber-800 border-amber-200") : "bg-slate-100 text-slate-600 border-slate-200"}" title="Trạng thái đồng bộ">
                 <span class="w-1.5 h-1.5 rounded-full ${S.cloud ? (S.cloudError ? "bg-rose-500" : S.cloudReady ? "bg-emerald-500" : "bg-amber-500 animate-pulse") : "bg-slate-400"}"></span>
-                <span>${S.cloud ? (S.cloudError ? "Lỗi Rules" : S.cloudReady ? esc(S.fbConfig?.projectId||"stem-b5970") : "Đang kết nối...") : "Cục bộ"}</span>
+                <span>${S.cloud ? (S.cloudError ? "Lỗi đồng bộ" : S.cloudReady ? "Đã đồng bộ" : "Đang kết nối...") : "Cục bộ"}</span>
               </button>
               <div class="flex items-center bg-slate-100 border border-slate-200 rounded-lg p-0.5">
                 <button onclick="changeYM(-1)" class="w-7 h-7 rounded-md hover:bg-white text-slate-700 font-bold text-xs">◀</button>
@@ -1062,13 +1127,7 @@
         <div class="h-full flex flex-col justify-between p-4 rounded-xl bg-slate-50 border border-dashed border-slate-300 space-y-3">
           <div class="space-y-2">
             <div class="text-xs font-extrabold text-slate-800">Cách điểm danh</div>
-            <ul class="text-xs text-slate-600 space-y-1.5 list-disc pl-4">
-              <li>Các ô màu trên lịch là <b>${sessions.length} buổi học</b> tự tính của ${ymLabel(S.ym)}.</li>
-              <li>Bấm vào ngày học, chọn <b>Cả lớp có mặt</b>, rồi đánh <b>Vắng</b> cho bạn nghỉ.</li>
-              <li>Học sinh chưa điểm danh vẫn được tính là đi học khi tính học phí.</li>
-              <li>Bấm vào <b>ô ngày trống</b> bất kỳ để thêm nhanh <b>+ Buổi bù</b>.</li>
-              <li>Hủy buổi lễ/nghỉ chung ở ngay bên trong bảng điểm danh ngày đó.</li>
-            </ul>
+            <p class="text-xs text-slate-600">${sessions.length} buổi trong ${ymLabel(S.ym)}. Bấm ngày học để điểm danh, bấm ngày trống để thêm buổi bù. Ai chưa điểm danh vẫn tính là có đi học.</p>
           </div>
           <div class="pt-2 border-t border-slate-200 grid grid-cols-2 gap-2 text-center">
             <div class="p-2 rounded-lg bg-white border border-slate-200">
@@ -2019,7 +2078,7 @@
         body = `<div class="panel p-8 max-w-md mx-auto mt-8 text-center space-y-3">
           <div class="w-12 h-12 rounded-2xl bg-blue-50 text-blue-700 flex items-center justify-center text-xl mx-auto animate-pulse">☁️</div>
           <h2 class="text-base font-extrabold text-slate-900">Đang tải dữ liệu Sổ liên lạc...</h2>
-          <p class="text-xs text-slate-500">Đang đồng bộ trực tuyến từ Firebase (${esc(S.fbConfig?.projectId||"stem-b5970")}).</p>
+          <p class="text-xs text-slate-500">Đang đồng bộ trực tuyến từ Firebase (${"Đã đồng bộ"}).</p>
         </div>`;
       } else if (!stu) {
         body = `<div class="panel p-6 sm:p-8 max-w-lg mx-auto mt-6 text-center space-y-4">
@@ -2132,7 +2191,7 @@
         <form onsubmit="saveFbCfg(event)" class="p-4 rounded-xl bg-white border border-slate-200 space-y-2.5">
           <div class="flex flex-wrap justify-between items-center gap-2">
             <span class="font-extrabold text-sm text-slate-900">☁️ Đồng bộ Firebase Firestore (Chung dự án web STEM)</span>
-            <span class="px-2 py-0.5 rounded text-[10px] font-bold ${S.cloud ? (S.cloudError ? "bg-rose-50 text-rose-700" : "bg-emerald-50 text-emerald-700") : "bg-slate-100 text-slate-600"}">${S.cloud ? (S.cloudError ? "⚠️ Lỗi quyền Rules" : `● Trực tuyến (${esc(S.fbConfig?.projectId||"stem-b5970")})`) : "● Cục bộ"}</span>
+            <span class="px-2 py-0.5 rounded text-[10px] font-bold ${S.cloud ? (S.cloudError ? "bg-rose-50 text-rose-700" : "bg-emerald-50 text-emerald-700") : "bg-slate-100 text-slate-600"}">${S.cloud ? (S.cloudError ? "⚠️ Lỗi quyền Rules" : `● Trực tuyến (${"Đã đồng bộ"})`) : "● Cục bộ"}</span>
           </div>
           <p class="text-[11px] text-slate-500 font-medium">Đã tích hợp sẵn dự án <b>stem-b5970</b> và lưu riêng tại nhánh <code class="px-1 py-0.5 rounded bg-slate-100 text-slate-800 font-mono-num">${FB_COLLECTION}/${FB_DOC_ID}</code> — tách biệt hoàn toàn, không đụng dữ liệu <code class="font-mono-num">clb_*</code> của web CLB STEM.</p>
           ${S.cloudError ? `<div class="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-[11px] text-rose-700 font-bold">❌ ${esc(S.cloudError)} — Hãy kiểm tra Firestore Rules đã cho phép đọc/ghi nhánh <code>${FB_COLLECTION}</code> chưa.</div>` : ""}
@@ -2298,6 +2357,34 @@
       if (S.fbConfig) await initCloud(S.fbConfig);
       render();
     })();
+  </script>
+  <script>
+  (()=>{
+    const P={
+      chart:'M4 20V10M10 20V4M16 20v-7M3 20h18', bank:'M3 10l9-6 9 6M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18',
+      gear:'M4 7h10M18 7h2M4 17h2M10 17h10M16 4v6M8 14v6', home:'M4 11l8-7 8 7v9h-5v-6H9v6H4z',
+      book:'M5 4h14v16H6a2 2 0 010-4h13M5 4v14', ruler:'M4 20V5l15 15zM8 16v-3l3 3z',
+      flask:'M9 3h6M10 3v6l-5 10a1 1 0 001 2h12a1 1 0 001-2L14 9V3M8 15h8', cal:'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5',
+      note:'M6 3h9l4 4v14H6zM9 11h7M9 15h7', copy:'M9 9h11v11H9zM5 15H4V4h11v1', search:'M11 4a7 7 0 100 14 7 7 0 000-14zM16 16l5 5',
+      user:'M12 4a4 4 0 100 8 4 4 0 000-8zM5 21c0-4 3-6 7-6s7 2 7 6'
+    };
+    const M={'📊':'chart','🏦':'bank','⚙':'gear','🏠':'home','📚':'book','📐':'ruler','🔬':'flask','📅':'cal','🗓':'cal','📝':'note','📋':'copy','🔍':'search','👨‍🏫':'user'};
+    const re=new RegExp('('+Object.keys(M).join('|')+')\uFE0F?','u');
+    function swap(root){
+      const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT), list=[];
+      while(w.nextNode()){const t=w.currentNode; if(re.test(t.data)&&!t.parentElement.closest('option,textarea,script,style,svg'))list.push(t);}
+      for(let t of list){
+        let m;
+        while(t&&(m=re.exec(t.data))){
+          const rest=t.splitText(m.index); rest.data=rest.data.slice(m[0].length);
+          const box=document.createElement('span');
+          box.innerHTML='<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="'+P[M[m[1]]]+'"/></svg>';
+          rest.before(box.firstChild); t=rest;
+        }
+      }
+    }
+    new MutationObserver(()=>swap(document.body)).observe(document.body,{childList:true,subtree:true});
+  })();
   </script>
 </body>
 </html>
