@@ -872,6 +872,67 @@
       return { stuCnt, expected, collected, oweMoney, oweCnt };
     }
 
+    const NO_CENTER = "Chưa gán trung tâm";
+    function getCenters() {
+      return [...new Set(S.data.classes.map(c => (c.center || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "vi"));
+    }
+    function calcCenterStats() {
+      const names = getCenters();
+      if (S.data.classes.some(c => !(c.center || "").trim())) names.push(NO_CENTER);
+      return names.map(name => {
+        const cls = S.data.classes.filter(c => ((c.center || "").trim() || NO_CENTER) === name);
+        const st = calcScopeStats(cls);
+        const sessions = cls.reduce((n, c) => n + getClassMonthSessions(c, S.ym).length, 0);
+        return { name, cls, sessions, ...st };
+      });
+    }
+    window.copyCenterReport = i => {
+      const c = calcCenterStats()[i]; if (!c) return;
+      const lines = [`BÁO CÁO ${ymLabel(S.ym).toUpperCase()} - ${c.name}`, `Số lớp: ${c.cls.length} | Học sinh: ${c.stuCnt} | Tổng buổi dạy: ${c.sessions}`, ""];
+      c.cls.forEach(k => {
+        const st = calcScopeStats([k]);
+        lines.push(`- ${k.name}: ${getClassMonthSessions(k, S.ym).length} buổi, ${st.stuCnt} HS, học phí ${fmtMoney(st.expected)}`);
+      });
+      lines.push("", `TỔNG HỌC PHÍ: ${fmtMoney(c.expected)}`, `Đã thu: ${fmtMoney(c.collected)}`, `Còn thiếu: ${fmtMoney(c.oweMoney)}`);
+      const txt = lines.join("\n");
+      (navigator.clipboard?.writeText(txt) || Promise.reject()).then(() => toast("Đã sao chép báo cáo " + c.name, "success"), () => toast("Không sao chép được, hãy thử lại.", "warn"));
+    };
+
+    function renderCenterPanel() {
+      const list = calcCenterStats();
+      if (!S.data.classes.length) return "";
+      const tot = list.reduce((a, c) => ({ s: a.s + c.sessions, e: a.e + c.expected }), { s: 0, e: 0 });
+      return `<div class="panel overflow-hidden">
+        <div class="px-4 py-3 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200">
+          <div>
+            <div class="font-extrabold text-sm text-slate-900">Theo trung tâm</div>
+            <div class="text-[11px] text-slate-500">${ymLabel(S.ym)} • ${list.length} nơi • ${tot.s} buổi • ${fmtMoney(tot.e)}</div>
+          </div>
+          <button onclick="openClassModal()" class="text-xs font-bold text-blue-700 hover:underline">+ Thêm lớp / trung tâm</button>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm min-w-[640px]">
+            <thead><tr class="text-left text-[11px] text-slate-500 bg-slate-50">
+              <th class="px-4 py-2 font-bold">Trung tâm</th><th class="px-2 py-2 font-bold text-right">Lớp</th><th class="px-2 py-2 font-bold text-right">Học sinh</th>
+              <th class="px-2 py-2 font-bold text-right">Buổi</th><th class="px-2 py-2 font-bold text-right">Học phí</th><th class="px-2 py-2 font-bold text-right">Đã thu</th><th class="px-2 py-2 font-bold text-right">Còn thiếu</th><th class="px-4 py-2"></th>
+            </tr></thead>
+            <tbody class="divide-y divide-slate-100">
+              ${list.map((c, i) => `<tr class="hover:bg-slate-50">
+                <td class="px-4 py-2.5"><div class="font-bold text-slate-900">${esc(c.name)}</div><div class="text-[11px] text-slate-500 truncate max-w-[220px]">${esc(c.cls.map(k => k.name).join(", "))}</div></td>
+                <td class="px-2 py-2.5 text-right font-mono-num">${c.cls.length}</td>
+                <td class="px-2 py-2.5 text-right font-mono-num">${c.stuCnt}</td>
+                <td class="px-2 py-2.5 text-right font-mono-num font-bold">${c.sessions}</td>
+                <td class="px-2 py-2.5 text-right font-mono-num font-bold text-blue-700">${fmtMoney(c.expected)}</td>
+                <td class="px-2 py-2.5 text-right font-mono-num text-emerald-700">${fmtMoney(c.collected)}</td>
+                <td class="px-2 py-2.5 text-right font-mono-num ${c.oweMoney ? "text-rose-600 font-bold" : "text-slate-400"}">${fmtMoney(c.oweMoney)}</td>
+                <td class="px-4 py-2.5 text-right whitespace-nowrap"><button onclick="copyCenterReport(${i})" class="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-100 text-xs font-bold text-slate-700">Sao chép báo cáo</button></td>
+              </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>`;
+    }
+
     function renderOverviewScreen() {
       const all = calcScopeStats(S.data.classes);
       const toanStats = calcScopeStats(S.data.classes.filter(c => c.subjectId === "toan"));
@@ -901,6 +962,8 @@
             <div class="text-xs text-rose-600 font-semibold mt-0.5">${all.oweCnt} học sinh chưa đủ buổi</div>
           </div>
         </div>
+
+        ${renderCenterPanel()}
 
         ${!S.data.classes.length ? `<div class="panel p-6 sm:p-8 text-center space-y-3 border-dashed border-2 border-slate-300">
           <div class="text-3xl">🗓️</div>
@@ -1333,7 +1396,7 @@
     // =========================================================================
     // 10. CLASS, SCHEDULE, ABSENCE & STUDENT ACTIONS
     // =========================================================================
-    window.openClassModal = (cid = null, preGrade = null, preSub = null) => {
+    window.openClassModal = (cid = null, preGrade = null, preSub = null, preCenter = "") => {
       const cls = cid ? S.data.classes.find(c => c.id === cid) : null;
       const gId = cls?.gradeId || preGrade || S.selGrade || "6";
       const sId = cls?.subjectId || preSub || (S.selSubject !== "ALL" ? S.selSubject : "toan");
@@ -1370,6 +1433,12 @@
             <label class="block text-xs font-bold text-slate-600 mb-1">Học phí / buổi (VNĐ) *</label>
             <input id="cl-fee" type="number" min="0" step="1000" required value="${cls?.feePerSession ?? 50000}" class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono-num font-bold text-sm" />
           </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">Trung tâm / nơi dạy</label>
+          <input id="cl-ct" list="ct-list" value="${esc(cls?.center ?? preCenter)}" placeholder="VD: Trung tâm A, Dạy tại nhà..." class="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-semibold text-sm" />
+          <datalist id="ct-list">${getCenters().map(c => `<option value="${esc(c)}"></option>`).join("")}</datalist>
         </div>
 
         <div class="p-3.5 rounded-xl bg-white border border-slate-200 space-y-2">
@@ -1415,6 +1484,7 @@
         id: cid || uid("cls"),
         gradeId, subjectId,
         name: $("cl-n").value.trim(),
+        center: $("cl-ct").value.trim(),
         timeRange: $("cl-tm").value.trim(),
         feePerSession: Math.max(0, +$("cl-fee").value || 0),
         weekdays,
