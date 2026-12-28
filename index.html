@@ -264,7 +264,6 @@
           brandName: "Sổ Liên Lạc THCS",
           teacherName: "Thầy Sơn",
           teacherPhone: "",
-          teacherPin: "",
           bankBin: "ACB",
           bankAccount: "",
           bankOwner: "",
@@ -332,7 +331,6 @@
       db: null,
       unsub: null,
       view: "teacher", // "teacher" | "parent"
-      teacherUnlocked: sessionStorage.getItem(LS_AUTH_KEY) === "1",
       ym: curYM(),
       navMode: "overview", // "overview" | "grade" | "class"
       selGrade: "6",
@@ -433,7 +431,6 @@
       }
     };
 
-    const isTeacherLocked = () => Boolean((S.data.settings.teacherPin || "").trim()) && !S.teacherUnlocked;
 
     // =========================================================================
     // 3. PERSISTENCE (LOCAL + OPTIONAL FIREBASE)
@@ -638,13 +635,6 @@
       return `https://img.vietqr.io/image/${encodeURIComponent(st.bankBin)}-${encodeURIComponent(st.bankAccount)}-compact2.png?${p.toString()}`;
     }
 
-    function makeTransferMemo(stu, ym) {
-      const { m } = parseYM(ym);
-      const pfx = (S.data.settings.bankPrefix || "HP").toUpperCase().replace(/[^A-Z0-9]/g, "");
-      const code = (stu.code || "HS").toUpperCase().replace(/[^A-Z0-9]/g, "");
-      const nm = normStr(stu.name).replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim().toUpperCase().slice(0, 18);
-      return `${pfx} T${m} ${code} ${nm}`.trim();
-    }
 
     // =========================================================================
     // 5. NAVIGATION HELPERS
@@ -678,28 +668,9 @@
       const shell = $("app-shell");
       if (!shell) return;
 
+      if (S.view === "center") { shell.innerHTML = renderCenterShell(); return; }
       if (S.view === "parent") {
         shell.innerHTML = renderParentShell();
-        return;
-      }
-
-      if (isTeacherLocked()) {
-        shell.innerHTML = `<div class="w-full min-h-screen flex items-center justify-center p-4 bg-slate-100">
-          <div class="bg-white rounded-2xl border border-slate-200 shadow-xl p-7 max-w-md w-full space-y-5">
-            <div class="flex items-center gap-3">
-              <div class="w-11 h-11 rounded-xl bg-slate-900 text-white flex items-center justify-center font-extrabold text-lg">6–9</div>
-              <div>
-                <h1 class="text-lg font-extrabold text-slate-900">${esc(S.data.settings.brandName)}</h1>
-                <p class="text-xs text-slate-500 font-medium">Toán & Khoa học Tự nhiên • THCS</p>
-              </div>
-            </div>
-            <form onsubmit="unlockTeacher(event)" class="space-y-3">
-              <label class="block text-xs font-bold text-slate-600">Mã PIN Giáo viên</label>
-              <input id="t-pin-in" type="password" required placeholder="Nhập mã PIN..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 font-bold text-sm" />
-              <button class="btn-flat w-full py-2.5 rounded-xl bg-slate-900 hover:bg-blue-700 text-white font-bold text-sm">Mở bảng quản lý</button>
-            </form>
-                      </div>
-        </div>`;
         return;
       }
 
@@ -886,17 +857,82 @@
         return { name, cls, sessions, ...st };
       });
     }
-    window.copyCenterReport = i => {
-      const c = calcCenterStats()[i]; if (!c) return;
-      const lines = [`BÁO CÁO ${ymLabel(S.ym).toUpperCase()} - ${c.name}`, `Số lớp: ${c.cls.length} | Học sinh: ${c.stuCnt} | Tổng buổi dạy: ${c.sessions}`, ""];
-      c.cls.forEach(k => {
-        const st = calcScopeStats([k]);
-        lines.push(`- ${k.name}: ${getClassMonthSessions(k, S.ym).length} buổi, ${st.stuCnt} HS, học phí ${fmtMoney(st.expected)}`);
-      });
-      lines.push("", `TỔNG HỌC PHÍ: ${fmtMoney(c.expected)}`, `Đã thu: ${fmtMoney(c.collected)}`, `Còn thiếu: ${fmtMoney(c.oweMoney)}`);
-      const txt = lines.join("\n");
-      (navigator.clipboard?.writeText(txt) || Promise.reject()).then(() => toast("Đã sao chép báo cáo " + c.name, "success"), () => toast("Không sao chép được, hãy thử lại.", "warn"));
+    window.openCenterReport = (i = 0) => {
+      const list = calcCenterStats();
+      if (!list.length) return toast("Chưa có lớp nào.", "warn");
+      const c = list[i] || list[0], idx = list.indexOf(c);
+      openModal("📋 Tổng hợp buổi dạy theo trung tâm", `<div class="space-y-3 text-sm">
+        <div class="grid grid-cols-2 gap-2">
+          <label class="text-xs font-bold text-slate-600">Trung tâm
+            <select id="rp-ct" onchange="openCenterReport(+this.value)" class="mt-1 w-full px-3 py-2 rounded-lg border border-slate-300 bg-white">${list.map((x, k) => `<option value="${k}" ${k === idx ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>
+          <label class="text-xs font-bold text-slate-600">Tháng
+            <input type="month" value="${S.ym}" onchange="if(this.value){S.ym=this.value;render();openCenterReport(${idx})}" class="mt-1 w-full px-3 py-2 rounded-lg border border-slate-300 bg-white" /></label>
+        </div>
+        <div class="p-3 rounded-xl bg-white border border-slate-200 space-y-2">
+          <div class="text-xs font-bold text-slate-600">Chọn lớp đưa vào báo cáo</div>
+          ${c.cls.map(k => `<label class="flex items-center justify-between gap-2"><span><input type="checkbox" class="rp-cls mr-2" value="${esc(k.id)}" checked onchange="fillCenterReport(${idx})" />${esc(k.name)}</span><b>${getClassMonthSessions(k, S.ym).length} buổi</b></label>`).join("")}
+          <label class="flex items-center gap-2 text-xs text-slate-600 border-t border-slate-200 pt-2"><input type="checkbox" id="rp-fee" onchange="fillCenterReport(${idx})" />Kèm số học sinh và học phí</label>
+        </div>
+        <textarea id="rp-txt" rows="10" class="w-full p-3 rounded-xl border border-slate-300 text-xs"></textarea>
+        <div class="p-3 rounded-xl bg-white border border-slate-200 space-y-2">
+          <div class="text-xs font-bold text-slate-600">Link báo cáo riêng cho trung tâm</div>
+          <input id="rp-link" readonly class="w-full px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 text-xs" />
+          <div class="grid grid-cols-2 gap-2">
+            <button onclick="copyText(document.getElementById('rp-link').value)" class="btn-flat py-2 rounded-lg bg-slate-900 text-white font-bold text-xs">Sao chép link</button>
+            <button onclick="window.open(document.getElementById('rp-link').value, '_blank')" class="btn-flat py-2 rounded-lg bg-slate-100 text-slate-800 font-bold text-xs">Xem trước</button>
+          </div>
+        </div>
+        <button onclick="copyText(document.getElementById('rp-txt').value)" class="btn-flat w-full py-2.5 rounded-xl bg-blue-700 text-white font-bold">Sao chép báo cáo dạng chữ</button>
+      </div>`, "max-w-xl");
+      fillCenterReport(idx);
     };
+    window.fillCenterReport = i => {
+      const c = calcCenterStats()[i]; if (!c) return;
+      const ids = [...document.querySelectorAll(".rp-cls:checked")].map(x => x.value);
+      const cls = c.cls.filter(k => ids.includes(String(k.id)));
+      const fee = $("rp-fee").checked;
+      let total = 0;
+      const rows = cls.map(k => {
+        const ses = getClassMonthSessions(k, S.ym), st = calcScopeStats([k]);
+        total += ses.length;
+        const days = ses.map(x => x.date.slice(8) + "/" + x.date.slice(5, 7)).join(", ");
+        return `- ${k.name}: ${ses.length} buổi${days ? `\n  Ngày: ${days}` : ""}${fee ? `\n  ${st.stuCnt} học sinh, học phí ${fmtMoney(st.expected)}` : ""}`;
+      });
+      const q = new URLSearchParams({ tt: c.name, m: S.ym });
+      if (cls.length < c.cls.length) q.set("l", ids.join(","));
+      if (fee) q.set("hp", "1");
+      $("rp-link").value = cls.length ? `${location.href.split("?")[0]}?${q}` : "";
+      $("rp-txt").value = [`BÁO CÁO BUỔI DẠY ${ymLabel(S.ym).toUpperCase()} - ${c.name}`, "", ...rows, "",
+        `TỔNG: ${cls.length} lớp, ${total} buổi`,
+        fee ? `TỔNG HỌC PHÍ: ${fmtMoney(calcScopeStats(cls).expected)}` : ""].join("\n").trim();
+    };
+
+    function renderCenterShell() {
+      const { name, ids, fee } = S.centerLink;
+      const c = calcCenterStats().find(x => x.name === name);
+      const cls = c ? c.cls.filter(k => !ids.length || ids.includes(String(k.id))) : [];
+      const msg = t => `<div class="w-full min-h-screen flex items-center justify-center p-4"><div class="panel p-8 text-center font-bold text-slate-700">${t}</div></div>`;
+      if (!cls.length) return msg(S.cloud && !S.cloudReady ? "Đang tải dữ liệu báo cáo..." : "Không tìm thấy báo cáo của trung tâm này.");
+      const today = todayLocalIso();
+      const list = cls.map(k => ({ k, ses: getClassMonthSessions(k, S.ym) }));
+      const total = list.reduce((n, x) => n + x.ses.length, 0);
+      const done = list.reduce((n, x) => n + x.ses.filter(d => d.date <= today).length, 0);
+      const st = calcScopeStats(cls);
+      const box = (label, val, sub) => `<div class="panel p-4 text-center"><div class="text-xs font-bold text-slate-500">${label}</div><div class="text-xl font-extrabold text-slate-900">${val}</div><div class="text-xs text-slate-500">${sub}</div></div>`;
+      return `<div class="w-full min-h-screen p-4"><div class="max-w-3xl mx-auto space-y-4">
+        <div class="panel p-5 bg-slate-900 text-white border-0 flex flex-wrap justify-between items-center gap-3">
+          <div><div class="text-xl font-extrabold">${esc(c.name)}</div><div class="text-sm">Báo cáo buổi dạy ${ymLabel(S.ym)}${S.data.settings.teacherName ? `, ${esc(S.data.settings.teacherName)}` : ""}</div></div>
+          <div class="flex items-center gap-2"><button onclick="changeYM(-1)" aria-label="Tháng trước" class="w-8 h-8 rounded-lg bg-white text-slate-900">◀</button><button onclick="changeYM(1)" aria-label="Tháng sau" class="w-8 h-8 rounded-lg bg-white text-slate-900">▶</button></div>
+        </div>
+        <div class="grid grid-cols-2 ${fee ? "sm:grid-cols-4" : "sm:grid-cols-3"} gap-3">
+          ${box("Tổng số buổi", total, "trong tháng")}${box("Đã tới ngày", `${done}/${total}`, "buổi theo lịch")}${box("Số lớp", cls.length, `${st.stuCnt} học sinh`)}${fee ? box("Học phí", fmtMoney(st.expected), "cả tháng") : ""}
+        </div>
+        ${list.map(({ k, ses }) => `<div class="panel p-4 space-y-3">
+          <div class="flex justify-between gap-2 font-extrabold text-sm text-slate-900"><span>${esc(k.name)}</span><span>${ses.length} buổi</span></div>
+          <div class="flex flex-wrap gap-2">${ses.map(d => `<span class="px-3 py-1.5 rounded-lg border text-xs font-bold ${d.date <= today ? "bg-emerald-50 border-emerald-200 text-emerald-800" : "bg-slate-50 border-slate-200 text-slate-600"}">${d.date <= today ? "✓ Đã dạy" : "Lịch dạy"}: ${fmtDayShort(d.date)}</span>`).join("") || "Không có buổi nào."}</div>
+        </div>`).join("")}
+      </div></div>`;
+    }
 
     function renderCenterPanel() {
       const list = calcCenterStats();
@@ -908,7 +944,7 @@
             <div class="font-extrabold text-sm text-slate-900">Theo trung tâm</div>
             <div class="text-[11px] text-slate-500">${ymLabel(S.ym)} • ${list.length} nơi • ${tot.s} buổi • ${fmtMoney(tot.e)}</div>
           </div>
-          <button onclick="openClassModal()" class="text-xs font-bold text-blue-700 hover:underline">+ Thêm lớp / trung tâm</button>
+          <div class="flex gap-3"><button onclick="openCenterReport()" class="px-3 py-1.5 rounded-lg bg-blue-700 text-white text-xs font-bold">Báo cáo trung tâm</button><button onclick="openClassModal()" class="text-xs font-bold text-blue-700 hover:underline">+ Thêm lớp / trung tâm</button></div>
         </div>
         <div class="overflow-x-auto">
           <table class="w-full text-sm min-w-[640px]">
@@ -925,7 +961,7 @@
                 <td class="px-2 py-2.5 text-right font-mono-num font-bold text-blue-700">${fmtMoney(c.expected)}</td>
                 <td class="px-2 py-2.5 text-right font-mono-num text-emerald-700">${fmtMoney(c.collected)}</td>
                 <td class="px-2 py-2.5 text-right font-mono-num ${c.oweMoney ? "text-rose-600 font-bold" : "text-slate-400"}">${fmtMoney(c.oweMoney)}</td>
-                <td class="px-4 py-2.5 text-right whitespace-nowrap"><button onclick="copyCenterReport(${i})" class="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-100 text-xs font-bold text-slate-700">Sao chép báo cáo</button></td>
+                <td class="px-4 py-2.5 text-right whitespace-nowrap"><button onclick="openCenterReport(${i})" class="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-100 text-xs font-bold text-slate-700">Tổng hợp</button></td>
               </tr>`).join("")}
             </tbody>
           </table>
@@ -1780,9 +1816,8 @@
       const l = calcStudentLedger(cls, stu, S.ym);
       const noteObj = S.data.notes?.[sid]?.[S.ym] || { comment: "", scores: "" };
       const parentUrl = `${location.href.split("?")[0]}?hs=${encodeURIComponent(stu.code)}`;
-      const memo = makeTransferMemo(stu, S.ym);
       const qrAmt = l.amountDue > 0 ? l.amountDue : Math.round(l.attendedCount * l.feePerSession);
-      const vqrUrl = buildVietQrUrl(qrAmt, memo);
+      const vqrUrl = buildVietQrUrl(qrAmt);
 
       openModal(`📱 Sổ liên lạc & VietQR — ${esc(stu.name)}`, `<div class="grid md:grid-cols-12 gap-4">
         <div class="md:col-span-7 space-y-3">
@@ -1824,8 +1859,6 @@
           ${vqrUrl ? `
             <img src="${esc(vqrUrl)}" alt="VietQR" class="w-56 max-w-full rounded-xl border border-slate-200" />
             <div class="text-xs font-extrabold text-rose-600">${l.amountDue > 0 ? `Cần đóng: ${fmtMoney(l.amountDue)}` : `Tham khảo: ${fmtMoney(qrAmt)}`}</div>
-            <div class="text-[11px] font-mono-num bg-slate-100 px-2.5 py-1 rounded-lg font-bold text-slate-800 break-all">${esc(memo)}</div>
-            <button onclick="copyText(${JSON.stringify(memo).replace(/"/g,'&quot;')})" class="btn-flat px-3 py-1.5 rounded-lg bg-emerald-700 text-white font-bold text-xs">📋 Copy nội dung CK</button>
           ` : `
             <div class="py-10 px-3 text-xs text-slate-500 space-y-2">
               <div class="text-3xl">🏦</div>
@@ -1851,7 +1884,6 @@
       const sub = SUB_MAP[cls.subjectId] || SUBJECTS[0];
       const l = calcStudentLedger(cls, stu, S.ym);
       const noteObj = S.data.notes?.[sid]?.[S.ym] || {};
-      const memo = makeTransferMemo(stu, S.ym);
       const st = S.data.settings;
       const lines = [
         `📒 THÔNG BÁO HỌC TẬP & HỌC PHÍ ${ymLabel(S.ym).toUpperCase()}`,
@@ -1867,7 +1899,7 @@
           : `✅ Đã hoàn thành đủ học phí ${ymLabel(S.ym)}`,
         noteObj.scores ? `• Điểm kiểm tra: ${noteObj.scores}` : "",
         noteObj.comment ? `• Nhận xét: ${noteObj.comment}` : "",
-        (l.amountDue > 0 && st.bankAccount) ? `🏦 Chuyển khoản: ${st.bankBin} — STK: ${st.bankAccount}${st.bankOwner ? ` (${st.bankOwner})` : ""} | Nội dung: ${memo}` : ""
+        (l.amountDue > 0 && st.bankAccount) ? `🏦 Chuyển khoản: ${st.bankBin} — STK: ${st.bankAccount}${st.bankOwner ? ` (${st.bankOwner})` : ""}` : ""
       ].filter(Boolean).join("\n");
       copyText(lines);
     };
@@ -2124,12 +2156,6 @@
       if (location.search.includes("hs=")) history.replaceState({}, "", location.href.split("?")[0]);
       render();
     };
-    window.unlockTeacher = e => {
-      e.preventDefault();
-      if ($("t-pin-in").value.trim() !== String(S.data.settings.teacherPin || "")) return toast("Sai mã PIN!", "error");
-      S.teacherUnlocked = true; sessionStorage.setItem(LS_AUTH_KEY, "1");
-      toast("Đã mở quyền Giáo viên!", "success"); render();
-    };
     window.doParentSearch = e => {
       e.preventDefault();
       S.parentQuery = $("pr-q").value.trim(); S.parentCode = ""; render();
@@ -2168,8 +2194,7 @@
         const sub = SUB_MAP[cls?.subjectId] || SUBJECTS[0];
         const l = calcStudentLedger(cls, stu, S.ym);
         const noteObj = S.data.notes?.[stu.id]?.[S.ym] || {};
-        const memo = makeTransferMemo(stu, S.ym);
-        const vqrUrl = l.amountDue > 0 ? buildVietQrUrl(l.amountDue, memo) : "";
+        const vqrUrl = l.amountDue > 0 ? buildVietQrUrl(l.amountDue) : "";
         const absMap = new Map(l.absentList.map(a => [a.date, a]));
 
         body = `<div class="max-w-3xl mx-auto space-y-4">
@@ -2216,8 +2241,6 @@
             <span class="px-2.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold">🏦 QUÉT MÃ VIETQR ĐÓNG HỌC PHÍ</span>
             <div class="flex justify-center"><img src="${esc(vqrUrl)}" class="w-56 rounded-xl border border-slate-200" /></div>
             <div class="text-sm font-extrabold font-mono-num text-rose-600">${fmtMoney(l.amountDue)}</div>
-            <div class="text-xs font-mono-num bg-slate-100 inline-block px-3 py-1 rounded-lg font-bold">${esc(memo)}</div>
-            <div><button onclick="copyText(${JSON.stringify(memo).replace(/"/g,'&quot;')})" class="btn-flat px-4 py-1.5 rounded-lg bg-emerald-700 text-white font-bold text-xs">📋 Copy nội dung CK</button></div>
           </div>` : ""}
         </div>`;
       }
@@ -2253,7 +2276,6 @@
           </div>
           <div class="grid sm:grid-cols-2 gap-2">
             <input id="cg-tp" value="${esc(st.teacherPhone)}" placeholder="SĐT giáo viên" class="px-3 py-2 rounded-lg border border-slate-300" />
-            <input id="cg-pin" type="password" value="${esc(st.teacherPin)}" placeholder="Mã PIN Giáo viên (trống = không khóa)" class="px-3 py-2 rounded-lg border border-slate-300 font-bold" />
           </div>
           <button class="btn-flat px-4 py-2 rounded-lg bg-slate-900 text-white font-bold">💾 Lưu thông tin</button>
         </form>
@@ -2289,10 +2311,8 @@
       Object.assign(S.data.settings, {
         brandName: $("cg-br").value.trim() || "Sổ Liên Lạc THCS",
         teacherName: $("cg-tn").value.trim(),
-        teacherPhone: $("cg-tp").value.trim(),
-        teacherPin: $("cg-pin").value.trim()
+        teacherPhone: $("cg-tp").value.trim()
       });
-      if (S.data.settings.teacherPin) { S.teacherUnlocked = true; sessionStorage.setItem(LS_AUTH_KEY, "1"); }
       await saveData(); toast("Đã lưu cài đặt!", "success"); closeModal();
     };
     window.saveFbCfg = async e => {
@@ -2423,6 +2443,12 @@
     (async function boot() {
       const qs = new URLSearchParams(location.search);
       const hs = qs.get("hs");
+      const tt = qs.get("tt");
+      if (tt) {
+        S.view = "center";
+        S.centerLink = { name: tt, ids: (qs.get("l") || "").split(",").filter(Boolean), fee: qs.get("hp") === "1" };
+        if (/^\d{4}-\d{2}$/.test(qs.get("m") || "")) S.ym = qs.get("m");
+      }
       if (hs) { S.parentCode = hs.trim().toUpperCase(); S.view = "parent"; }
       if (S.fbConfig) await initCloud(S.fbConfig);
       render();
