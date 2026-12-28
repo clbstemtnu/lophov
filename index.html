@@ -918,19 +918,26 @@
       const total = list.reduce((n, x) => n + x.ses.length, 0);
       const done = list.reduce((n, x) => n + x.ses.filter(d => d.date <= today).length, 0);
       const st = calcScopeStats(cls);
+      const qr = st.oweMoney > 0 ? buildVietQrUrl(st.oweMoney) : "";
       const box = (label, val, sub) => `<div class="panel p-4 text-center"><div class="text-xs font-bold text-slate-500">${label}</div><div class="text-xl font-extrabold text-slate-900">${val}</div><div class="text-xs text-slate-500">${sub}</div></div>`;
       return `<div class="w-full min-h-screen p-4"><div class="max-w-3xl mx-auto space-y-4">
         <div class="panel p-5 bg-slate-900 text-white border-0 flex flex-wrap justify-between items-center gap-3">
           <div><div class="text-xl font-extrabold">${esc(c.name)}</div><div class="text-sm">Báo cáo buổi dạy ${ymLabel(S.ym)}${S.data.settings.teacherName ? `, ${esc(S.data.settings.teacherName)}` : ""}</div></div>
           <div class="flex items-center gap-2"><button onclick="changeYM(-1)" aria-label="Tháng trước" class="w-8 h-8 rounded-lg bg-white text-slate-900">◀</button><button onclick="changeYM(1)" aria-label="Tháng sau" class="w-8 h-8 rounded-lg bg-white text-slate-900">▶</button></div>
         </div>
-        <div class="grid grid-cols-2 ${fee ? "sm:grid-cols-4" : "sm:grid-cols-3"} gap-3">
-          ${box("Tổng số buổi", total, "trong tháng")}${box("Đã tới ngày", `${done}/${total}`, "buổi theo lịch")}${box("Số lớp", cls.length, `${st.stuCnt} học sinh`)}${fee ? box("Học phí", fmtMoney(st.expected), "cả tháng") : ""}
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          ${box("Tổng số buổi", total, "trong tháng")}${box("Đã tới ngày", `${done}/${total}`, "buổi theo lịch")}${box("Số lớp", cls.length, `${st.stuCnt} học sinh`)}${box("Cần thanh toán", fmtMoney(st.oweMoney), `học phí tháng: ${fmtMoney(st.expected)}`)}
         </div>
         ${list.map(({ k, ses }) => `<div class="panel p-4 space-y-3">
           <div class="flex justify-between gap-2 font-extrabold text-sm text-slate-900"><span>${esc(k.name)}</span><span>${ses.length} buổi</span></div>
           <div class="flex flex-wrap gap-2">${ses.map(d => `<span class="px-3 py-1.5 rounded-lg border text-xs font-bold ${d.date <= today ? "bg-emerald-50 border-emerald-200 text-emerald-800" : "bg-slate-50 border-slate-200 text-slate-600"}">${d.date <= today ? "✓ Đã dạy" : "Lịch dạy"}: ${fmtDayShort(d.date)}</span>`).join("") || "Không có buổi nào."}</div>
         </div>`).join("")}
+        <div class="panel p-5 text-center space-y-2.5">
+          <div class="font-extrabold text-sm text-slate-900">Thanh toán ${ymLabel(S.ym)}</div>
+          <div class="text-xl font-extrabold text-rose-600">${fmtMoney(st.oweMoney)}</div>
+          ${qr ? `<div class="flex justify-center"><img src="${esc(qr)}" alt="Mã VietQR" class="w-56 rounded-xl border border-slate-200" /></div>`
+            : `<div class="text-xs text-slate-500">${st.oweMoney > 0 ? "Chưa cài số tài khoản ngân hàng nên chưa tạo được mã QR." : "Không có khoản cần thanh toán."}</div>`}
+        </div>
       </div></div>`;
     }
 
